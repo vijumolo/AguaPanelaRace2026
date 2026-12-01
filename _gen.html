@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>generar diplomas webp</title></head>
+<body>
+<pre id="out">iniciando...</pre>
+<script src="pdf.min.js"></script>
+<script src="assets/data.js"></script>
+<script>
+function post(name, payload) {
+  return fetch('/__post', { method:'POST', headers:{'Content-Type':'text/plain','X-Out':name}, body: payload });
+}
+(async () => {
+  try {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'pdf.worker.js';
+    const map = await (await fetch('assets/diploma-pages.json')).json();
+    const results = window.APP_DATA.results;
+
+    const docs = {};
+    for (const sport of ['mtb','run']) docs[sport] = await pdfjsLib.getDocument({ url: map[sport].file }).promise;
+
+    const SCALE = 1.5;           // 1188 x 918 px
+    const QUALITY = 0.9;         // webp
+    let n = 0, total = 0, failed = 0;
+
+    for (const r of results) {
+      const p = map.pages[r.id];
+      if (!p) continue;
+      const doc = docs[r.sport];
+      const page = await doc.getPage(p);
+      const base = page.getViewport({ scale: 1 });
+      const vp = page.getViewport({ scale: SCALE });
+      const c = document.createElement('canvas');
+      c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, c.width, c.height);
+      await page.render({ canvasContext: ctx, viewport: vp }).promise;
+
+      const blob = await new Promise(res => c.toBlob(res, 'image/webp', QUALITY));
+      if (!blob) { failed++; continue; }
+      const buf = await blob.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      let bin = '';
+      const CH = 8192;
+      for (let i = 0; i < bytes.length; i += CH) {
+        bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
+      }
+      const b64 = btoa(bin);
+      const resp = await fetch('/__post?name=' + encodeURIComponent('assets__diplomas__' + r.id + '.webp'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream', 'X-Binary': '1' },
+        body: b64
+      });
+      if (resp.ok) { n++; total += bytes.length; }
+      else { failed++; }
+      if (n % 25 === 0) {
+        await post('gen-progress.txt', n + '/' + Object.keys(map.pages).length + ' failed=' + failed + ' MB=' + (total/1048576).toFixed(1));
+      }
+    }
+    await post('gen-progress.txt', 'DONE n=' + n + ' failed=' + failed + ' MB=' + (total/1048576).toFixed(1));
+  } catch (e) {
+    await post('gen-error.txt', String(e && e.stack || e));
+  }
+})();
+</script>
+</body></html>
