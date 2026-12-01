@@ -5,6 +5,14 @@
   const D = window.APP_DATA;
   if (!D) return;
 
+  /* pdf.js: se usa para renderizar la pagina original del PDF oficial de TCT.
+     El bundle expone el global como "pdfjsLib" (build legacy) o como
+     "pdfjs-dist/build/pdf" (build moderno). */
+  const PDFJS = window.pdfjsLib || window["pdfjs-dist/build/pdf"];
+  if (PDFJS && PDFJS.GlobalWorkerOptions) {
+    PDFJS.GlobalWorkerOptions.workerSrc = "assets/vendor/pdf.worker.min.js";
+  }
+
   const EV = D.events;
   const RESULTS = D.results;
   const ATHLETES = D.athletes;
@@ -383,88 +391,98 @@
     if (lastFocus && lastFocus.focus) lastFocus.focus({ preventScroll: true });
   }
 
-  /* ---------------- Diploma ---------------- */
+  /* ---------------- Diploma ----------------
+     Los diplomas se muestran RENDERIZANDO la pagina original del PDF oficial de TCT
+     (DIPLOMAS MTB.pdf / DIPLOMAS RUNNING.pdf) con pdf.js. No hay replica ni
+     redibujo: lo que se ve es la pagina exacta del PDF de TCT. */
   let currentDiploma = null;
+  let currentDipPage = null;
+  let dipRenderToken = 0;
 
-  /* Diploma: replica fiel del PDF oficial de TCT (Letter horizontal 792x612 pt).
-     Todos los valores vienen del PDF original; si un campo venia vacio, se deja vacio. */
-  const DIP = {
-    w: 1120,
-    h: 866,
-    cert: "CERTIFICA LA PARTICIPACION",
-    place: "ÚTICA - CUNDINAMARCA, 29.11.2026",
-    disclaimer: "Este diploma emitido por TCT es únicamente con fines informativos y como constancia de participación.",
-    colPc: "POSICION EN PUNTO CONTROL",
-    colMeta: "POSICION EN META",
-    colGen: "POSICION GENERAL GLOBAL",
-    tPc: "TIEMPO PUNTO DE CONTROL",
-    tTotal: "TIEMPO TOTAL",
-    tRitmo: "RITMO"
-  };
+  const DIP = { w: 1120, h: 866 };  // 792 x 612 pt (Carta horizontal) a escala de referencia
+
+  /* Catalogo de paginas: id del resultado -> pagina dentro del PDF oficial. */
+  let DIP_PAGES = null;
+  let DIP_PAGES_PROMISE = null;
+
+  function loadDipPages() {
+    if (DIP_PAGES) return Promise.resolve(DIP_PAGES);
+    if (!DIP_PAGES_PROMISE) {
+      DIP_PAGES_PROMISE = fetch("assets/diploma-pages.json")
+        .then(r => r.json())
+        .then(j => { DIP_PAGES = j; return j; })
+        .catch(err => { DIP_PAGES_PROMISE = null; throw err; });
+    }
+    return DIP_PAGES_PROMISE;
+  }
+
+  /* pdf.js: una instancia por PDF, reutilizada entre diplomas. */
+  const pdfDocs = {};
+  function getPdfDoc(sport) {
+    if (pdfDocs[sport]) return pdfDocs[sport];
+    if (!PDFJS) return Promise.reject(new Error("pdf.js no disponible"));
+    const url = sport === "run" ? "assets/pdfs/diplomas-run.pdf" : "assets/pdfs/diplomas-mtb.pdf";
+    pdfDocs[sport] = PDFJS.getDocument({ url }).promise;
+    return pdfDocs[sport];
+  }
 
   function diplomaHTML(r) {
-    const d = DIP;
-    const cat = (r.diplomaCategory || r.category || "").toUpperCase();
-    const catLabel = (r.sport === "run") ? cat : cat;
-    const isRun = r.sport === "run";
-    const pcPos = r.diplomaPcPos || "";
-    const metaPos = r.diplomaMetaPos || "";
-    const genPos = r.diplomaGenPos || "";
-    const pcTime = r.diplomaPcTime || "";
-    const totalTime = r.diplomaTime || "";
-    const ritmo = r.diplomaRitmo || "";
-
-    const col = (title, value, cls) => `
-      <div class="dip-col${cls ? " " + cls : ""}">
-        <h4>${title}</h4>
-        <div class="val">${value}</div>
-      </div>`;
-
-    const cols = isRun
-      ? col(d.colPc, pcPos) + col(d.colMeta, metaPos) + col(d.colGen, genPos)
-      : col(d.colPc, pcPos) + col(d.colMeta, metaPos) + col(d.colGen, genPos);
-
-    const ritmoCol = "";
-
-    const times = `
-      <div class="dip-time">
-        <h4>${d.tPc}</h4>
-        <div class="val">${esc(pcTime)}</div>
-      </div>
-      <div class="dip-time">
-        <h4>${d.tTotal}</h4>
-        <div class="val">${esc(totalTime)}</div>
-      </div>
-      ${isRun ? `<div class="dip-time">
-        <h4>${d.tRitmo}</h4>
-        <div class="val">${esc(ritmo)}</div>
-      </div>` : ""}`;
-
     return `
       <div class="dip-frame">
-      <div class="diploma" data-sport="${r.sport}">
-        <img class="dip-logo dip-logo-cundi" src="assets/diplomas/logo-cunditraviesias.png" alt="Cunditraviesías">
-        <img class="dip-logo dip-logo-race" src="assets/diplomas/logo-race.png" alt="Aguapanela Race">
-        <img class="dip-logo dip-logo-tct" src="assets/diplomas/logo-tct.png" alt="TCT">
-        <div class="dip-doc">
-          <p class="dip-cert">${d.cert}</p>
-          <h2 class="dip-name">${esc(r.name)}</h2>
-          <p class="dip-dorsal">DORSAL No. ${esc(r.dorsal)}</p>
-          <p class="dip-catlabel">DE LA CATEGORIA</p>
-          <p class="dip-category">${esc(catLabel)}</p>
-          <div class="dip-cols">
-            ${cols}
-            ${ritmoCol}
-          </div>
-          <div class="dip-times">${times}</div>
-          <p class="dip-place">${d.place}</p>
-          <p class="dip-disclaimer">${d.disclaimer}</p>
+        <div class="diploma" data-sport="${r.sport}">
+          <canvas class="dip-canvas" id="dip-canvas"></canvas>
+          <div class="dip-loading" id="dip-loading">Cargando diploma original…</div>
+          <div class="dip-error" id="dip-error" hidden></div>
         </div>
-      </div>
       </div>`;
   }
 
-  let dipZoomed = false;
+  /* Resolucion de trabajo del canvas: el tamaño de la hoja Carta (1056x816 px)
+     que es como se imprime. En pantalla se escala con CSS, nunca se re-renderiza. */
+  const DIP_PRINT_W = 1056;
+  const DIP_PRINT_H = 816;
+
+  async function renderDiplomaPage(r, pageNum, token) {
+    const canvas = $("#dip-canvas");
+    if (!canvas) return;
+    try {
+      const doc = await getPdfDoc(r.sport);
+      if (token !== dipRenderToken) return;
+      const page = await doc.getPage(pageNum);
+      if (token !== dipRenderToken) return;
+      const base = page.getViewport({ scale: 1 });
+      /* escala = de la pagina original (792x612 pt) al tamano de la hoja */
+      const fit = Math.min(DIP_PRINT_W / base.width, DIP_PRINT_H / base.height);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      /* El viewport ya lleva la escala final: NO se aplica setTransform encima,
+         porque eso duplicaria la escala y la pagina se saldria del lienzo. */
+      const viewport = page.getViewport({ scale: fit * dpr });
+      canvas.width = Math.floor(viewport.width);
+      canvas.height = Math.floor(viewport.height);
+      canvas.style.width = DIP_PRINT_W + "px";
+      canvas.style.height = DIP_PRINT_H + "px";
+      const ctx = canvas.getContext("2d");
+      await page.render({ canvasContext: ctx, viewport: viewport }).promise;
+      if (token !== dipRenderToken) return;
+      const load = $("#dip-loading");
+      if (load) load.hidden = true;
+      const err = $("#dip-error");
+      if (err) err.hidden = true;
+    } catch (e) {
+      if (token !== dipRenderToken) return;
+      const load = $("#dip-loading");
+      if (load) load.hidden = true;
+      const err = $("#dip-error");
+      if (err) { err.hidden = false; err.textContent = "No se pudo cargar el diploma original. Puedes descargarlo desde el PDF oficial."; }
+      console.error("diploma render error", e);
+    }
+  }
+
+  /* Modos de vista del diploma:
+     "real"  = 1:1 (1056x816 px, el tamaño real de la hoja Carta) con scroll
+     "fit"   = encajado en la ventana
+     "zoom"  = 2x para leer detalle */
+  const DIP_VIEW = { mode: "fit" };
 
   function fitDiploma() {
     const stage = $("#dip-stage");
@@ -475,51 +493,86 @@
     const padY = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
     const availW = stage.clientWidth - padX;
     const availH = stage.clientHeight - padY;
-    let scale = Math.max(0.15, Math.min(availW / DIP.w, availH / DIP.h, 1));
-    if (dipZoomed) scale = Math.max(scale, 1);
+    const canvas = $(".dip-canvas", stage);
+    if (!canvas) return;
+    const cw = DIP_PRINT_W;
+    const ch = DIP_PRINT_H;
+    const fitScale = Math.max(0.12, Math.min(availW / cw, availH / ch, 1));
+    let scale;
+    if (DIP_VIEW.mode === "real") scale = 1;
+    else if (DIP_VIEW.mode === "zoom") scale = 2;
+    else scale = fitScale;
     stage.style.setProperty("--dip-scale", scale.toFixed(4));
-    stage.style.setProperty("--dip-w", `${Math.round(DIP.w * scale)}px`);
-    stage.style.setProperty("--dip-h", `${Math.round(DIP.h * scale)}px`);
-    if (!dipZoomed) {
-      stage.scrollLeft = 0;
+    d.style.width = Math.round(cw * scale) + "px";
+    d.style.height = Math.round(ch * scale) + "px";
+    stage.style.setProperty("--dip-w", Math.round(cw * scale) + "px");
+    stage.style.setProperty("--dip-h", Math.round(ch * scale) + "px");
+    if (DIP_VIEW.mode !== "zoom") { stage.scrollLeft = 0; stage.scrollTop = 0; }
+  }
+
+  function setDiplomaView(mode) {
+    DIP_VIEW.mode = mode;
+    const stage = $("#dip-stage");
+    const btn = $("#dip-zoom");
+    if (btn) btn.setAttribute("aria-pressed", String(mode === "zoom"));
+    fitDiploma();
+    if (mode === "zoom") {
+      stage.scrollLeft = (stage.scrollWidth - stage.clientWidth) / 2;
+      stage.scrollTop = 0;
+    } else if (mode === "real") {
+      stage.scrollLeft = (stage.scrollWidth - stage.clientWidth) / 2;
       stage.scrollTop = 0;
     }
   }
 
   function toggleDiplomaZoom() {
-    dipZoomed = !dipZoomed;
-    const btn = $("#dip-zoom");
-    if (btn) btn.setAttribute("aria-pressed", String(dipZoomed));
-    fitDiploma();
-    const stage = $("#dip-stage");
-    if (dipZoomed) {
-      stage.scrollLeft = (stage.scrollWidth - stage.clientWidth) / 2;
-      stage.scrollTop = 0;
-    } else {
-      stage.scrollLeft = 0;
-      stage.scrollTop = 0;
-    }
+    setDiplomaView(DIP_VIEW.mode === "zoom" ? "fit" : "zoom");
   }
 
-  function openDiploma(id, updateHash = true) {
+  async function openDiploma(id, updateHash = true) {
     const r = byId.get(id);
     if (!r || r.sport === "cri") return;
     currentDiploma = r;
+    const token = ++dipRenderToken;
     $("#dip-stage").innerHTML = diplomaHTML(r);
     $("#dip-toolbar-name").textContent = `${r.name} · ${EV[r.sport].label}`;
-    $(".dip-toolbar-info span").textContent = "Diploma oficial";
+    $(".dip-toolbar-info span").textContent = "Diploma original TCT";
     $("#diploma-modal").hidden = false;
     document.body.classList.add("locked");
-    dipZoomed = false;
+    /* En pantallas con espacio se abre a 1:1 (tamano real de la hoja) para que
+       todo el texto del diploma original se lea con nitidez. En movil, encajado. */
+    DIP_VIEW.mode = window.innerWidth >= 1000 ? "real" : "fit";
     const zb = $("#dip-zoom");
     if (zb) zb.setAttribute("aria-pressed", "false");
     if (updateHash) history.replaceState(null, "", `#diploma=${encodeURIComponent(id)}`);
-    fitDiploma();
-    $("#dip-print").focus({ preventScroll: true });
+    try {
+      const cat = await loadDipPages();
+      if (token !== dipRenderToken) return;
+      const pageNum = cat.pages && cat.pages[id];
+      if (!pageNum) {
+        const err = $("#dip-error");
+        const load = $("#dip-loading");
+        if (load) load.hidden = true;
+        if (err) { err.hidden = false; err.textContent = "Este deporte no tiene diploma en el PDF oficial."; }
+        return;
+      }
+      const dl = $("#dip-download");
+      if (dl) {
+        const src = cat[r.sport] && cat[r.sport].file;
+        if (src) dl.href = src + "#page=" + pageNum;
+      }
+      /* Guardamos la pagina para que "Imprimir" abra el PDF original en esa pagina. */
+      currentDipPage = { src: (cat[r.sport] && cat[r.sport].file) || "", num: pageNum };
+      await renderDiplomaPage(r, pageNum, token);
+      fitDiploma();
+    } catch (e) {
+      console.error("diploma open error", e);
+    }
   }
 
   function closeDiploma(updateHash = true) {
     if ($("#diploma-modal").hidden) return;
+    dipRenderToken++;
     $("#diploma-modal").hidden = true;
     currentDiploma = null;
     if (updateHash) history.replaceState(null, "", location.pathname + location.search);
@@ -569,8 +622,23 @@
 
     $$("[data-close='athlete']").forEach(el => el.addEventListener("click", () => closeAthlete()));
     $$("[data-close='diploma']").forEach(el => el.addEventListener("click", () => closeDiploma()));
-    $("#dip-print").addEventListener("click", () => window.print());
+    $("#dip-print").addEventListener("click", () => {
+      /* Imprimir: se abre el PDF ORIGINAL de TCT en la pagina exacta de este
+         diploma. El visor del navegador imprime una sola pagina tal cual,
+         en calidad vectorial, sin intermediarios. */
+      if (currentDipPage && currentDipPage.src) {
+        window.open(currentDipPage.src + "#page=" + currentDipPage.num, "_blank", "noopener");
+        return;
+      }
+      window.print();
+    });
     $("#dip-zoom").addEventListener("click", toggleDiplomaZoom);
+    $("#dip-size").addEventListener("click", () => {
+      /* Alterna entre tamano real (1:1) y encajado en la ventana. */
+      setDiplomaView(DIP_VIEW.mode === "real" ? "fit" : "real");
+      const lbl = $("#dip-size span");
+      if (lbl) lbl.textContent = DIP_VIEW.mode === "real" ? "Ajustar" : "Tamaño real";
+    });
     $("#dip-copy").addEventListener("click", () => {
       if (currentDiploma) copyLink(`#diploma=${encodeURIComponent(currentDiploma.id)}`, "Enlace del diploma copiado");
     });
