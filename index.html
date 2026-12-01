@@ -22,6 +22,8 @@
   <symbol id="i-zoom" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21M10.5 7.5v6M7.5 10.5h6"/></symbol>
   <symbol id="i-mountain" viewBox="0 0 24 24"><path d="m3 19 6-11 4 7 2-3 6 7z"/><path d="m7.5 11 1.5 2 1.5-2"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12M7.5 10.5 12 15l4.5-4.5M4 20h16"/></symbol>
+  <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
 </svg>
 
 <header class="site-head" id="top">
@@ -182,22 +184,13 @@
       <div>
         <p class="kicker">Certificados</p>
         <h2>Tu diploma, listo para compartir</h2>
-        <p class="section-sub">Cada participante de MTB y Trail Running tiene su diploma oficial con el dorsal, la categoría, el tiempo y las posiciones oficiales. Se puede imprimir o guardar como PDF desde el navegador. El C.R.I. del día 28 no cuenta con diplomas: solo sus resultados.</p>
+        <p class="section-sub">Cada participante de MTB y Trail Running tiene su diploma original de TCT, con el fondo, los logos y los datos tal como salen en el PDF oficial. Se puede imprimir o guardar como PDF desde el navegador. El C.R.I. del día 28 no cuenta con diplomas: solo sus resultados.</p>
         <div class="promo-points">
           <span><svg class="ic"><use href="#i-medal"/></svg> Diplomas oficiales TCT</span>
           <span><svg class="ic"><use href="#i-print"/></svg> Listo para imprimir</span>
           <span><svg class="ic"><use href="#i-link"/></svg> Enlace directo</span>
         </div>
         <a class="btn btn-solid" href="#resultados">Buscar mi diploma <svg class="ic"><use href="#i-arrow"/></svg></a>
-      </div>
-      <div class="promo-visual" aria-hidden="true">
-        <div class="mini-dip">
-          <div class="mini-dip-top"><span class="brand-tct">TCT</span><span>CERTIFICA LA PARTICIPACIÓN</span></div>
-          <p class="mini-dip-name">Leidy Yurani<br>Martínez Niño</p>
-          <p class="mini-dip-meta">DORSAL No. 810 · 38K MTB · Mujer única</p>
-          <div class="mini-dip-stats"><div><span>Posición</span><b>1.º</b></div><div><span>Tiempo</span><b>2:08:51</b></div><div><span>General</span><b>57.º</b></div></div>
-          <p class="mini-dip-foot">ÚTICA · CUNDINAMARCA · 29.11.2026</p>
-        </div>
       </div>
     </div>
   </section>
@@ -215,7 +208,7 @@
         <li>Clasificaciones y diplomas oficiales de MTB y Trail Running (PDF).</li>
         <li>Resultados del C.R.I. publicados en <a href="https://aguapanelaracecri.vercel.app/" target="_blank" rel="noopener">aguapanelaracecri.vercel.app</a>.</li>
       </ul>
-      <p class="foot-note">Los diplomas reproducen los datos de los diplomas oficiales de MTB y Trail Running. El C.R.I. del 28 de noviembre no emitió diplomas: se muestran únicamente sus resultados publicados.</p>
+      <p class="foot-note">Los diplomas que se muestran son los originales de TCT: cada uno es la página exacta del PDF oficial de MTB o Trail Running. El C.R.I. del 28 de noviembre no emitió diplomas: se muestran únicamente sus resultados publicados.</p>
     </div>
     <div class="foot-mark" aria-hidden="true">2026</div>
   </div>
@@ -234,6 +227,8 @@
     <div class="dip-toolbar-info"><span>Diploma oficial</span><strong id="dip-toolbar-name">—</strong></div>
     <div class="dip-toolbar-actions">
       <button type="button" class="btn btn-light dip-zoom-btn" id="dip-zoom" aria-label="Ampliar diploma"><svg class="ic"><use href="#i-zoom"/></svg><span>Ampliar</span></button>
+      <button type="button" class="btn btn-light dip-size-btn" id="dip-size" aria-label="Cambiar tamaño del diploma"><svg class="ic"><use href="#i-fit"/></svg><span>Tamaño real</span></button>
+      <a class="btn btn-light" id="dip-download" href="#" target="_blank" rel="noopener"><svg class="ic"><use href="#i-download"/></svg> PDF original</a>
       <button type="button" class="btn btn-light" id="dip-print"><svg class="ic"><use href="#i-print"/></svg> Imprimir / PDF</button>
       <button type="button" class="btn btn-light" id="dip-copy"><svg class="ic"><use href="#i-link"/></svg> Copiar enlace</button>
       <button type="button" class="icon-btn icon-btn-light" data-close="diploma" aria-label="Cerrar diploma"><svg class="ic"><use href="#i-close"/></svg></button>
@@ -244,6 +239,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<script src="assets/vendor/pdf.min.js"></script>
 <script src="assets/data.js"></script>
 <script src="assets/app.js"></script>
 </body>
